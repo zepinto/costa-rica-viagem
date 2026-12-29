@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +26,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,13 +62,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -73,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -95,7 +104,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.osmdroid.config.Configuration
 import kotlin.math.PI
@@ -272,6 +285,72 @@ private fun tripRoute(days: List<Day>): String {
     return if (bases.size in 2..4) bases.joinToString("  →  ") else "Arenal · Pacífico · pura vida"
 }
 
+/** Darkens the photo where the title and the caption are written. */
+private val PhotoShade = Brush.verticalGradient(
+    0f to Color(0xD90A2B33), .42f to Color(0x800A2B33), .6f to Color(0x1A0A2A20), .74f to Color(0x4D0A2A20), 1f to Palette.Deep,
+)
+
+private const val SLIDE_MS = 4500L
+
+/** The photos behind the title: they change by themselves and can be swiped, round and round. */
+@Composable
+fun GateCarousel(slides: List<Slide>, pager: PagerState, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val dragged by pager.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) {
+        // Animations turned off in the system settings: the photos only change by hand.
+        val still = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        if (dragged || still || slides.size < 2) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(SLIDE_MS)
+                pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(700))
+            }
+        }
+    }
+    HorizontalPager(pager, modifier, beyondViewportPageCount = 1) { page ->
+        val s = slides[page % slides.size]
+        val bmp by produceState<ImageBitmap?>(null, s.photo) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { ctx.assets.open(s.photo).use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Palette.Deep)) {
+            bmp?.let {
+                Image(
+                    it, contentDescription = s.place.name, modifier = Modifier.fillMaxSize(),
+                    alignment = BiasAlignment(s.focus * 2 - 1, 0f), contentScale = ContentScale.Crop,
+                )
+            }
+        }
+    }
+}
+
+/** Name and credit of the photo on screen, and the dots. */
+@Composable
+fun GateCaption(slides: List<Slide>, page: Int) {
+    val at = page % slides.size
+    val s = slides[at]
+    Column(Modifier.fillMaxWidth().padding(start = 26.dp, end = 26.dp, bottom = 12.dp)) {
+        Text(s.place.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        s.place.credit?.let {
+            Text(
+                "Foto: " + it.removeSuffix(" (Wikimedia Commons)"), color = Color.White.copy(alpha = .85f),
+                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            slides.indices.forEach { i ->
+                Box(
+                    Modifier.size(if (i == at) 20.dp else 7.dp, 7.dp).clip(CircleShape)
+                        .background(if (i == at) Palette.Sun else Color.White.copy(alpha = .55f)),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun Gate(tour: Tour) {
     val ctx = LocalContext.current
@@ -283,27 +362,40 @@ fun Gate(tour: Tour) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         TourService.send(ctx, TourService.ACTION_START)
     }
+    val slides = tour.carousel
+    // Many virtual pages, so the last photo is followed by the first.
+    val pager = rememberPagerState(initialPage = if (slides.size < 2) 0 else slides.size * 500) { if (slides.size < 2) slides.size else slides.size * 1000 }
     val sky = Brush.verticalGradient(
         0f to Color(Palette.NIGHT), .26f to Color(0xFF15474F), .52f to Color(0xFFA8503A),
         .70f to Color(0xFFF07A2B), .86f to Palette.Sun, 1f to Palette.Sun,
     )
     Column(Modifier.fillMaxSize().background(Palette.Deep)) {
-        Column(Modifier.fillMaxWidth().weight(1f).background(sky)) {
-            Column(Modifier.padding(start = 26.dp, end = 26.dp, top = 26.dp)) {
-                Text("AUDIOGUIA DA VIAGEM", color = Palette.Sun, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
-                Text(
-                    tour.title.ifEmpty { "Costa Rica" }, color = Color.White, fontSize = 52.sp, lineHeight = 54.sp,
-                    fontWeight = FontWeight.Bold, fontFamily = Serif, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
-                )
-                FlagStripe()
-                Spacer(Modifier.height(14.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x730A1E22))
-                        .border(1.dp, Color.White.copy(alpha = .4f), RoundedCornerShape(999.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
-                ) { Text(tripDates(tour.days), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                Text(tripRoute(tour.days), color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+        Box(Modifier.fillMaxWidth().weight(1f).background(sky)) {
+            if (slides.isNotEmpty()) {
+                GateCarousel(slides, pager, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(PhotoShade))
             }
-            GateScene(Modifier.fillMaxWidth().weight(1f))
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(start = 26.dp, end = 26.dp, top = 26.dp)) {
+                    Text("AUDIOGUIA DA VIAGEM", color = Palette.Sun, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
+                    Text(
+                        tour.title.ifEmpty { "Costa Rica" }, color = Color.White, fontSize = 52.sp, lineHeight = 54.sp,
+                        fontWeight = FontWeight.Bold, fontFamily = Serif, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+                    )
+                    FlagStripe()
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x730A1E22))
+                            .border(1.dp, Color.White.copy(alpha = .4f), RoundedCornerShape(999.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) { Text(tripDates(tour.days), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                    Text(tripRoute(tour.days), color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+                }
+                if (slides.isEmpty()) GateScene(Modifier.fillMaxWidth().weight(1f))
+                else {
+                    Spacer(Modifier.weight(1f))
+                    GateCaption(slides, pager.currentPage)
+                }
+            }
         }
         Column(
             Modifier.fillMaxWidth().background(Palette.Deep).windowInsetsPadding(WindowInsets.navigationBars)

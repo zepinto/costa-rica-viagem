@@ -90,6 +90,9 @@ data class Word(val word: String, val meaning: String, val example: String)
 /** One culture-shock tip: a short title and its explanation. */
 data class Tip(val title: String, val text: String)
 
+/** One photo of the opening carousel; focus (0 left, 1 right) is the part kept when the photo is cropped. */
+data class Slide(val place: Waypoint, val photo: String, val focus: Float)
+
 data class Tour(
     val title: String,
     val intro: Waypoint?,
@@ -104,6 +107,7 @@ data class Tour(
     val talks: List<Waypoint> = emptyList(),
     val wordsAudio: Waypoint? = null,
     val words: List<Word> = emptyList(),
+    val carousel: List<Slide> = emptyList(),
 ) {
     /** Everything with a circle on the map: the stops and the extras. */
     val geofenced: List<Waypoint> get() = points + extras
@@ -181,7 +185,13 @@ fun loadTour(ctx: Context): Tour {
             p.str("kind"), p.str("hours"), p.str("tips"), p.optInt("day"),
         )
     }
-    return Tour(json.optString("title"), intro, points, foodAudio, dishes, places, extras, cultureAudio, tips, days, talks, wordsAudio, words)
+    val carousel = json.optJSONArray("carousel")?.let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.mapNotNull { s ->
+            val place = (points + extras).find { it.id == s.getString("id") }
+            place?.photo?.let { Slide(place, it, s.optDouble("focus", 0.5).toFloat()) }
+        }
+    } ?: emptyList()
+    return Tour(json.optString("title"), intro, points, foodAudio, dishes, places, extras, cultureAudio, tips, days, talks, wordsAudio, words, carousel)
 }
 
 /** Distance in metres (haversine). */

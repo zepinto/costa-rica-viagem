@@ -1,5 +1,15 @@
 {
   "title": "Costa Rica",
+  "carousel": [
+    { "id": "06-la-fortuna", "focus": 0.6 },
+    { "id": "15-catarata-celeste", "focus": 0.7 },
+    { "id": "e06-bogarin", "focus": 0.4 },
+    { "id": "11-mistico", "focus": 0.5 },
+    { "id": "28-isla-damas", "focus": 0.45 },
+    { "id": "27-mono-titi", "focus": 0.1 },
+    { "id": "33-marino-ballena", "focus": 0.5 },
+    { "id": "31-dominical", "focus": 0.7 }
+  ],
   "intro": {
     "id": "00-introducao",
     "name": "Introdução: a Costa Rica em três minutos",

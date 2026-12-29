@@ -130,6 +130,22 @@
   /* ---------- Entrada ---------- */
   #gate { position: fixed; inset: 0; z-index: 2000; color: #fff; display: flex; flex-direction: column; overflow: hidden;
     background: linear-gradient(180deg, #0A2B33 0%, #15474F 26%, #A8503A 52%, #F07A2B 70%, #FFC44D 86%); }
+  #gate .hero { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-y; }
+  #gate .slides, #gate .slides img, #gate .slides::after { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #gate .slides img { object-fit: cover; opacity: 0; transition: opacity .9s; }
+  #gate .slides img.on { opacity: 1; }
+  #gate .slides::after { content: ''; background: linear-gradient(180deg, rgba(10,43,51,.85), rgba(10,43,51,.5) 42%, rgba(10,42,32,.1) 60%, rgba(10,42,32,.3) 74%, #0A2A20); }
+  #gate .cap { position: relative; margin-top: auto; padding: 0 26px 6px; }
+  #gate .cap b { display: block; font-size: 17px; }
+  #gate .cap small { display: block; font-size: 11px; color: rgba(255,255,255,.85); }
+  #gate .cap b, #gate .cap small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #gate .dots { display: flex; margin-left: -8px; }
+  #gate .dots button { border: 0; background: none; padding: 9px 4px; min-width: 24px; display: grid; place-items: center; cursor: pointer; }
+  #gate .dots i { display: block; width: 7px; height: 7px; border-radius: 4px; background: rgba(255,255,255,.55); }
+  #gate .dots .on i { width: 20px; background: var(--sun); }
+  #gate .slides[hidden], #gate .cap[hidden] { display: none; }
+  #gate .hero.photos .scene { display: none; }
+  @media (prefers-reduced-motion: reduce) { #gate .slides img { transition: none; } }
   #gate .top { flex: none; padding: calc(30px + env(safe-area-inset-top)) 26px 0; position: relative; z-index: 1; }
   #gate .kick { font-size: 12.5px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--sun); }
   #gate h1 { font: 700 54px/1 var(--serif); letter-spacing: -.01em; margin: 8px 0 10px; text-shadow: 0 2px 14px rgba(0,0,0,.25); }
@@ -207,12 +223,15 @@
     #gate .top, #gate .bottom { display: flex; flex-direction: column; align-items: center; text-align: center; }
     #gate .bottom > * { width: 100%; max-width: 520px; }
     #gate .scene { flex: 1; aspect-ratio: auto; max-height: 420px; }
+    #gate .cap { text-align: center; } #gate .dots { justify-content: center; margin-left: 0; }
   }
 </style>
 </head>
 <body>
 
 <div id="gate">
+  <div class="hero" id="hero">
+  <div class="slides" id="slides" hidden></div>
   <div class="top">
     <div class="kick">Audioguia da viagem</div>
     <h1 id="gateTitle">Costa Rica</h1>
@@ -236,6 +255,8 @@
     <path d="M-600 300 L-600 290 L-10 290 Q80 272 170 288 Q240 301 310 300Z" fill="#0A2A20"/>
     <path d="M312 96 q6 -7 12 0 q6 -7 12 0 M342 118 q5 -6 10 0 q5 -6 10 0" fill="none" stroke="#1C2B26" stroke-width="2" stroke-linecap="round"/>
   </svg>
+  <div class="cap" id="cap" hidden><b id="capName"></b><small id="capCredit"></small><div class="dots" id="dots"></div></div>
+  </div>
   <div class="bottom">
     <div class="lands" aria-hidden="true"><span class="f">🌿 Floresta</span><span class="v">🌋 Vulcão</span><span class="p">🏖 Praia</span></div>
     <p>Cada história começa sozinha quando chegarem ao sítio. No carro, escolham o que ouvir pelo caminho.</p>
@@ -852,6 +873,7 @@
   // ---------- Arranque ----------
   $('start').onclick = function () {
     started = true;
+    clearTimeout(slideTimer);
     $('gate').style.display = 'none';
     // Desbloqueia o audio com um toque do utilizador
     player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
@@ -865,6 +887,62 @@
   $('stop').onclick = function () { queue = []; stop(false); };
   $('offline').onclick = saveOffline;
   $('reset').onclick = function () { played = new Set(); savePlayed(); renderList(); };
+
+  // Carrossel de fotos no ecra de entrada. O desenho fica ate a primeira foto chegar (ou se nao houver rede).
+  var slideTimer = null;
+  function carousel(list) {
+    var all = points.concat(extras);
+    var slides = list.map(function (s) {
+      var w = all.filter(function (p) { return p.id === s.id; })[0];
+      return w && w.photo ? { w: w, focus: s.focus == null ? 0.5 : s.focus } : null;
+    }).filter(Boolean);
+    if (!slides.length) return;
+    var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var at = -1, wanted = 0;
+    slides.forEach(function (s, i) {
+      s.img = el('img');
+      s.img.alt = '';
+      s.img.style.objectPosition = s.focus * 100 + '% 50%';
+      $('slides').appendChild(s.img);
+      s.dot = el('button');
+      s.dot.type = 'button';
+      s.dot.setAttribute('aria-label', 'Foto ' + (i + 1) + ': ' + s.w.name);
+      s.dot.appendChild(el('i'));
+      s.dot.onclick = function () { show(i); };
+      $('dots').appendChild(s.dot);
+    });
+    function load(s) { if (!s.img.getAttribute('src')) s.img.src = s.w.photo; }
+    function next() {
+      clearTimeout(slideTimer);
+      if (!started && !still && slides.length > 1) slideTimer = setTimeout(function () { show(wanted + 1); }, 4500);
+    }
+    function show(i) {
+      if (started) return;
+      wanted = (i + slides.length) % slides.length;
+      var n = wanted, s = slides[n];
+      load(s);
+      s.img.decode().then(function () {
+        if (n !== wanted) return;
+        if (at >= 0) { slides[at].img.className = ''; slides[at].dot.className = ''; }
+        at = n;
+        s.img.className = s.dot.className = 'on';
+        $('capName').textContent = s.w.name;
+        $('capCredit').textContent = s.w.credit ? 'Foto: ' + s.w.credit.replace(' (Wikimedia Commons)', '') : '';
+        $('slides').hidden = $('cap').hidden = false;
+        $('hero').classList.add('photos');
+        if (!still) load(slides[(n + 1) % slides.length]);
+        next();
+      }).catch(function () { if (n === wanted) next(); });
+    }
+    var x0 = null;
+    $('hero').addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+    $('hero').addEventListener('touchend', function (e) {
+      var dx = x0 == null ? 0 : e.changedTouches[0].clientX - x0;
+      x0 = null;
+      if (Math.abs(dx) > 40) show(wanted + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+    show(0);
+  }
 
   // Datas e bases da viagem no ecra de entrada, a partir dos dias
   function gateInfo() {
@@ -895,6 +973,7 @@
       if (data.words) words = { audio: data.words.audio || null, list: data.words.list || [] };
       if (data.title) { document.title = 'Audioguia: ' + data.title; $('gateTitle').textContent = data.title; }
       gateInfo();
+      carousel(data.carousel || []);
       if (data.culture) culture = { audio: data.culture.audio || null, tips: data.culture.tips || [] };
       if (data.food) food = { audio: data.food.audio || null, dishes: data.food.dishes || [], places: data.food.places || [] };
       renderList();

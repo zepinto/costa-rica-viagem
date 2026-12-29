@@ -6,6 +6,8 @@ desse sítio começa a tocar. Feito a partir da app de Goa ([goa-viagem](https:/
 
 ## O que tem
 
+- **Carrossel de fotos** no ecrã de entrada (a lista `carousel` do `waypoints.json`; `focus` de 0 a 1 é a parte da
+  foto que fica quando é cortada: 0 esquerda, 1 direita).
 - **9 dias** com o plano de cada dia (estrada, o que reservar, dicas); a lista abre no dia de hoje.
 - **34 paragens** numeradas pela ordem da viagem (ex.: aeroporto, Zarcero, Catarata Río Fortuna, Tabacón 1968,
   Místico, Arenal 1968, Río Celeste e o Teñidero, ponte dos crocodilos, El Avión, Manuel Antonio, Isla Damas,
